@@ -1,0 +1,52 @@
+{
+  "name": "dsh-plugin-advisor",
+  "version": "1.2.0",
+  "private": true,
+  "description": "顾问：让独立的只读模型审阅工作记录，必要时由原主模型在同一轮补做。",
+  "type": "module",
+  "main": "./dist/host.mjs",
+  "exports": {
+    ".": "./dist/host.mjs",
+    "./package.json": "./package.json",
+    "./client": "./ui/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings-general"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "0.2.2-rc.5",
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "dist/host.mjs",
+    "dist/THIRD-PARTY-NOTICES.txt",
+    "ui/client.js",
+    "locale/zh.json",
+    "locale/en.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leeyaonan/dsh-plugin-advisor.git"
+  },
+  "homepage": "https://github.com/leeyaonan/dsh-plugin-advisor",
+  "bugs": {
+    "url": "https://github.com/leeyaonan/dsh-plugin-advisor/issues"
+  }
+}

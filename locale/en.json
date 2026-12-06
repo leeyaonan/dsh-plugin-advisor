@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Advisor",
+    "description": "Enable Advisor in Settings, then select its model on Home or in the conversation’s model menu. Consult on demand, or review periodically and before the turn ends; corrections stay in that turn. Each consultation sends the visible conversation and tool results to the selected provider and counts toward separate advisor usage. Review history shows totals for all conversations and the current one. Choose None or turn Advisor off to stop consultations."
+  }
+}
