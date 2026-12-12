@@ -10,17 +10,22 @@
 
 ### 方式一：在 DSH 中从 npm 安装（推荐）
 
-在 DSH 左侧打开 **插件 → 添加插件**，在「输入插件的包名、GitHub 仓库地址或本地目录路径」下方的输入框里，粘贴这个包名：
+1. 打开 **插件 → 添加插件**，先将输入框下方的 **安装源** 选为 **npm 官方源**。
+2. 在输入框里粘贴下面的包名。**「顾问」是显示名**，不用输入 `npm install` 命令。
+
+   ```text
+   dsh-plugin-advisor
+   ```
+
+3. 点 **安装**，完成后点 **立即启用**。可在 [npm 包页面](https://www.npmjs.com/package/dsh-plugin-advisor)核对版本。
+
+**提示「这个包没有声明组合包」（`dsh-plugin-advisor declares no dsh.bundle`）？** 请确认已选 **npm 官方源**，再用下面的包名指定正式版重试：
 
 ```text
-dsh-plugin-advisor
+dsh-plugin-advisor@1.2.0
 ```
 
-**界面显示名是「顾问」，安装时填的是 `dsh-plugin-advisor`。** 输入框里的 `dsh-plugin-whale-pet` 只是示例，不是顾问的包名；也不用输入 `npm install` 命令。
-
-将 **安装源** 选为 **npm 官方源**，点 **安装**，完成后点 **立即启用**。如需固定到此版，输入 `dsh-plugin-advisor@1.2.0`；也可在 [npm 包页面](https://www.npmjs.com/package/dsh-plugin-advisor)查看发行版本。
-
-如果当前选的是 **中国大陆镜像源**，且找不到该包或显示 `0.0.0-stage`，请切换到 **npm 官方源**再试。
+中国大陆镜像源曾把占位版 `0.0.0-stage` 当作最新版返回，导致 DSH 无法识别插件，详见 [Issue #1](https://github.com/leeyaonan/dsh-plugin-advisor/issues/1)。如果已通过 GitHub 成功安装，可以直接使用，不必重复安装。
 
 ### 方式二：从 GitHub 安装固定版本
 
