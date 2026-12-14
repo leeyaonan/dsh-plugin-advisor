@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-advisor",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "顾问：让独立的只读模型审阅工作记录，必要时由原主模型在同一轮补做。",
   "type": "module",
@@ -28,7 +28,7 @@
     }
   },
   "engines": {
-    "dsh": "0.2.2-rc.5 || 0.3.0-rc.1",
+    "dsh": "0.2.2-rc.5 || ^0.3.0-rc.1",
     "node": ">=22.19.0"
   },
   "files": [

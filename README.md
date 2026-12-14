@@ -6,9 +6,9 @@
 
 ## 安装
 
-**当前版本：`1.2.1`。兼容 DeepSeek Harness `0.2.2-rc.5` 和 `0.3.0-rc.1`。**
+**当前版本：`1.2.2`。兼容 DeepSeek Harness `0.2.2-rc.5` 和 `0.3.x`（自 `0.3.0-rc.1` 起）。**
 
-如果升级 DSH 后看到 `1.2.0` 不兼容，请更新顾问，不必跳过版本检查。原来的开关、审阅间隔、模型选择、历史记录和用量都会保留。
+DSH 更新到 `0.3.0-rc.2` 后，`1.2.1` 会因版本声明范围过窄被拦下；`1.2.2` 已把 `engines.dsh` 改成 `0.2.2-rc.5 || ^0.3.0-rc.1`，以后 `0.3.x` 的补丁版不再需要逐版发插件。升级保留原来的开关、审阅间隔、模型选择、历史记录和用量，不必跳过版本检查。
 
 ### 方式一：在 DSH 中从 npm 安装（推荐）
 
@@ -24,7 +24,7 @@
 **提示「这个包没有声明组合包」（`dsh-plugin-advisor declares no dsh.bundle`）？** 请确认已选 **npm 官方源**，再用下面的包名指定正式版重试：
 
 ```text
-dsh-plugin-advisor@1.2.1
+dsh-plugin-advisor@1.2.2
 ```
 
 中国大陆镜像源曾把占位版 `0.0.0-stage` 当作最新版返回，导致 DSH 无法识别插件，详见 [Issue #1](https://github.com/leeyaonan/dsh-plugin-advisor/issues/1)。如果已通过 GitHub 成功安装，可以直接使用，不必重复安装。
@@ -34,7 +34,7 @@ dsh-plugin-advisor@1.2.1
 在同一个 **添加插件** 输入框粘贴下面的地址，点 **安装**：
 
 ```text
-https://github.com/leeyaonan/dsh-plugin-advisor.git#v1.2.1
+https://github.com/leeyaonan/dsh-plugin-advisor.git#v1.2.2
 ```
 
 两种方式都安装预构建插件，不需要手动编译。若提示 DSH 版本不兼容，请核对版本，不建议强行跳过检查。
