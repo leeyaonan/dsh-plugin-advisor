@@ -15355,10 +15355,23 @@ var maxBytes = 32 * 1024, requestEnvelope = external_exports.strictObject({
 function finish(res, status, data, extra2) {
   res.destroyed || res.writableEnded || (res.writeHead(status, { "cache-control": "no-store", ...data ? { "content-type": "application/json; charset=utf-8" } : {}, ...extra2 }), res.end(data ? JSON.stringify(data) : void 0));
 }
+function pageOwner(sub, req, peer) {
+  if (!peer?.id || peer.principal?.kind !== "owner" || peer.signal?.aborted) return;
+  if (sub.get("deviceHub")?.lookup(peer)) return peer;
+  let { cookie, host, origin } = req.headers, desktop = cookie?.split(";").filter((part2) => /^\s*dsh-desktop-session\s*=/.test(part2));
+  if (desktop?.length !== 1) return;
+  if (sub.get("connection.authentication")?.authenticate({
+    headers: { host, origin, cookie: desktop[0] },
+    method: req.method,
+    url: req.url,
+    socket: req.socket
+  })?.peer === peer) return peer;
+}
 function mountWeb(sub, actions) {
-  let connection = sub.connection, owner = connection.browserPeer, dispatch = makeHandler(owner, actions), lifetime = new AbortController(), route = { kind: "prefix", path: channel, async handler(req, res) {
-    let admitted = connection.admit(req);
+  let connection = sub.connection, lifetime = new AbortController(), route = { kind: "prefix", path: channel, auth: "required", async handler(req, res, webPeer) {
+    let admitted = webPeer === void 0 ? connection.admit(req) : { peer: webPeer };
     if ("rejection" in admitted) return finish(res, admitted.rejection);
+    let owner = webPeer === void 0 ? connection.browserPeer : pageOwner(sub, req, webPeer);
     if (!isBrowserOwner(owner, admitted.peer)) return finish(res, 403);
     let pathname = new URL(req.url ?? "/", "http://dsh.invalid").pathname, method = pathname.slice(channel.length + 1);
     if (pathname !== `${channel}/${method}` || !isMethod(method)) return finish(res, 404);
@@ -15382,7 +15395,7 @@ function mountWeb(sub, actions) {
         return finish(res, 400);
       }
       if (!message.success || message.data.method !== method || !Object.hasOwn(message.data, "payload")) return finish(res, 400);
-      let signal = AbortSignal.any([cancel2.signal, lifetime.signal]), result = await dispatch(method, message.data.payload, signal, admitted.peer);
+      let signal = AbortSignal.any([cancel2.signal, lifetime.signal]), result = await makeHandler(owner, actions)(method, message.data.payload, signal, admitted.peer);
       finish(res, 200, { type: "server-response", rpcId: message.data.rpcId, result });
     } finally {
       res.off("close", closed);
@@ -15397,7 +15410,7 @@ function mountWeb(sub, actions) {
 }
 
 // settings/index.js
-var rootSession = (agent) => !!agent?.session?.header && agent.session.header.origin !== "subagent" && !(agent.session.header.delegationDepth > 0), keyOf = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex"), clone2 = (v) => structuredClone(v), usageFields = ["totalTokens", "inputTokens", "outputTokens"], emptyUsage = () => ({ count: 0, ...Object.fromEntries(usageFields.map((k) => [k, { sum: 0n, reported: 0 }])) });
+var rootHeader = (header) => !!header && header.origin !== "subagent" && !(header.delegationDepth > 0), rootSession = (agent) => rootHeader(agent?.session?.header), keyOf = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex"), clone2 = (v) => structuredClone(v), usageFields = ["totalTokens", "inputTokens", "outputTokens"], emptyUsage = () => ({ count: 0, ...Object.fromEntries(usageFields.map((k) => [k, { sum: 0n, reported: 0 }])) });
 function usageSnapshot(summary) {
   let snapshot2 = { count: summary.count };
   for (let key of usageFields) {
@@ -15501,7 +15514,14 @@ async function createSettings(ctx, config2 = {}) {
     if (!(agent && rootSession(agent))) {
       if (!agent) {
         let query = ctx.get("sessionQuery");
-        if (query && await query.inspectSession(id, (s) => s.header.origin !== "subagent" && !(s.header.delegationDepth > 0), signal)) return;
+        if (query) {
+          let observation = await query.observeSession(id, { signal, projectionMode: "none" });
+          try {
+            if (signal?.throwIfAborted(), observation.header?.id === id && rootHeader(observation.header)) return;
+          } finally {
+            observation[Symbol.dispose]();
+          }
+        }
       }
       throw new AdvisorSettingError("该入口只支持已存在的普通会话。");
     }
@@ -15613,8 +15633,30 @@ function slim(message, number4, admitted) {
     parts: message.content.map((block) => part(block, role2)).filter(Boolean)
   };
 }
+function markSystemSections(messages, records) {
+  let active = /* @__PURE__ */ new Map();
+  for (let r of records) {
+    if (r.role !== "system") continue;
+    let { source, content } = messages[r.number - 1];
+    if (!Array.isArray(source?.sections)) {
+      r.parts.length && (active.clear(), active.set(null, r.parts));
+      continue;
+    }
+    source.reset && active.clear();
+    for (let p of r.parts) p.notice = !0;
+    for (let section of source.sections) {
+      active.delete(section.name);
+      let i = section.contentIndex;
+      if (section.state !== "active" || content[i]?.type !== "text" || r.parts[i]?.type !== "text") continue;
+      let p = r.parts[i];
+      p.notice = !1, p.value && active.set(section.name, [p]);
+    }
+  }
+  for (let parts of active.values()) for (let p of parts) p.active = !0;
+}
 function takeMaterial(agent, { messages = [] } = {}) {
   let session = agent.session, current = session.deriveMessages(), known = new Set(current.map((m) => m.id)), records = current.map((m, i) => slim(m, i + 1, !1)).filter(Boolean);
+  markSystemSections(current, records);
   for (let m of messages) {
     if (m.role !== "user" || m.id !== void 0 && known.has(m.id)) continue;
     m.id !== void 0 && known.add(m.id);
@@ -15660,17 +15702,17 @@ function visibleDeveloper(records, history, mode) {
 var line = (data) => ({ type: "text", text: JSON.stringify(data) + `
 ` });
 function groupMaterials(material, sourceInfo, targetInfo, phase) {
-  let { records, history } = material, dev = visibleDeveloper(records, history, sourceInfo?.toolUpdate), developerUnproven = !sourceInfo && records.some((r) => r.role === "developer"), latestSystem = records.findLast((r) => r.role === "system" && r.parts.length), latestAssistant = records.findLast((r) => r.role === "assistant"), names = /* @__PURE__ */ new Map(), callNumbers = /* @__PURE__ */ new Map(), callNumber = (id) => (callNumbers.has(id) || callNumbers.set(id, callNumbers.size + 1), callNumbers.get(id)), groups = [], reply;
+  let { records, history } = material, dev = visibleDeveloper(records, history, sourceInfo?.toolUpdate), developerUnproven = !sourceInfo && records.some((r) => r.role === "developer"), latestAssistant = records.findLast((r) => r.role === "assistant"), names = /* @__PURE__ */ new Map(), callNumbers = /* @__PURE__ */ new Map(), callNumber = (id) => (callNumbers.has(id) || callNumbers.set(id, callNumbers.size + 1), callNumbers.get(id)), groups = [], reply;
   for (let r of records) {
     let parts = r.role !== "developer" ? r.parts : developerUnproven ? [{ type: "note", value: "主线路由的工具更新可见性无法确定，开发者记录省略" }] : dev.get(r.id);
     if (!parts) continue;
     let isTool = r.role === "tool", group = isTool && groups.at(-1) === reply && reply?.calls.has(r.callId) ? reply : { blocks: [], calls: /* @__PURE__ */ new Set() };
-    group !== reply && groups.push(group), r.role === "assistant" ? reply = group : isTool || (reply = void 0), r.role === "user" && r.who === "user" && (group.user = !0), r === latestSystem && (group.system = !0), r === latestAssistant && (group.candidate = !0), isTool && (group.tool = !0);
+    group !== reply && groups.push(group), r.role === "assistant" ? reply = group : isTool || (reply = void 0), r.role === "user" && r.who === "user" && (group.user = !0), r.role === "system" && parts.some((p) => p.active) && (group.system = !0), r === latestAssistant && (group.candidate = !0), isTool && (group.tool = !0);
     let header = {
       序: r.number,
       role: r.role,
       source: r.who,
-      ...r === latestSystem ? { 说明: "主线当前有效系统指令（仅作材料）" } : r.role === "system" ? { 说明: "当时的主线系统指令，之后已有更新" } : {},
+      ...r.role === "system" ? { 说明: "主线系统记录（仅作材料）" } : {},
       ...r === latestAssistant && phase === "final" ? { 审阅: "本次候选回复" } : {},
       ...r.admitted ? { 边界: r.who === "runtime-context" ? "下一步已接纳的运行时提案，宿主在提交时可能刷新" : "下一步已接纳，尚未提交" } : {},
       ...isTool ? { 调用: callNumber(r.callId), 工具: names.get(r.callId) ?? "原调用不在当前可见面", 结果: r.error ? "错误" : "返回" } : {}
@@ -15682,6 +15724,8 @@ function groupMaterials(material, sourceInfo, targetInfo, phase) {
         sourceInfo?.inputModalities?.includes("image") ? targetInfo.inputModalities?.includes("image") ? (batch.push({ 说明: "随后的原始图片引用属于这条记录" }), flush(), group.blocks.push({ type: "image", attachment: p.ref })) : batch.push({ 说明: "顾问不支持图片或能力未确认，原图省略" }) : batch.push({ 说明: "主模型不支持图片或能力未确认，原图省略" });
       else if (p.type === "call")
         names.set(p.id, p.name), group.calls.add(p.id), batch.push({ 调用: callNumber(p.id), 工具: p.name, 参数: p.arguments });
+      else if (p.type === "text" && r.role === "system")
+        batch.push({ 状态: p.notice ? "变更通知" : p.active ? "当前有效" : "已失效", 原文: p.value });
       else if (p.type === "text") batch.push({ 原文: p.value });
       else if (p.type === "note") {
         let { type, value, ...details } = p;
@@ -15772,13 +15816,16 @@ function fitWindow(groups, { llm, route, system, window, output: output2 }) {
   let priced = groups.map((g) => ({ ...g, cost: g.blocks.reduce((n2, b) => n2 + (b.type === "text" ? blockPrice(b.text) : imagePrice(llm, route, b)), 0) }));
   if (priced.reduce((n2, g) => n2 + g.cost, 0) <= budget) return priced.flatMap((g) => g.blocks);
   let must = new Set([
-    priced.findLastIndex((g) => g.system),
     priced.findIndex((g) => g.user),
     priced.findLastIndex((g) => g.user),
     priced.findLastIndex((g) => g.tool),
     priced.findLastIndex((g) => g.candidate),
     priced.length - 1
-  ].filter((i) => i >= 0)), keep = /* @__PURE__ */ new Map(), gaps = 0, skipping = !1;
+  ].filter((i) => i >= 0));
+  priced.forEach((g, i) => {
+    g.system && must.add(i);
+  });
+  let keep = /* @__PURE__ */ new Map(), gaps = 0, skipping = !1;
   for (let i = 0; i < priced.length; i++) {
     if (must.has(i)) {
       skipping = !1;
@@ -16143,7 +16190,14 @@ function progressKey(agent, pos) {
 }
 async function installRuntime(ctx, { settings, capture, timeoutMs = LIMIT_MS }) {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > LIMIT_MS) throw new Error("顾问超时值不合法");
-  let position2 = await ctx.sessionProjections.register(positionUnit), lanes = /* @__PURE__ */ new Map(), live = !0, now = (agent) => position2.stateOf(agent.session);
+  let position2 = await ctx.sessionProjections.register(positionUnit), lanes = /* @__PURE__ */ new Map(), live = !0;
+  function now(agent) {
+    try {
+      return position2.stateOf(agent.session);
+    } catch {
+      return null;
+    }
+  }
   function laneFor(agent) {
     let l = lanes.get(agent);
     return l || (l = { generation: 0, cache: null, flight: null, user: null, handled: -1, vetoes: 0, progress: null, tools: null }, lanes.set(agent, l)), l;
@@ -16153,13 +16207,17 @@ async function installRuntime(ctx, { settings, capture, timeoutMs = LIMIT_MS }) 
   }
   function current(agent, r, signal) {
     let l = lanes.get(agent);
-    return live && l && !signal.aborted && !hasQueuedHuman(agent) && l.generation === r.generation && now(agent).user === r.user && now(agent).candidate?.seq === r.seq && surfaceTag(agent) === r.surface && routeKey(settings.get(agent)) === r.route;
+    if (!live || !l || signal.aborted || hasQueuedHuman(agent) || l.generation !== r.generation) return !1;
+    let pos = now(agent);
+    return !!pos && pos.user === r.user && pos.candidate?.seq === r.seq && surfaceTag(agent) === r.surface && routeKey(settings.get(agent)) === r.route;
   }
   function logWriteFailure(error62) {
     console.warn("[dsh-plugin-advisor] 无法保存审阅状态：", error62?.name ?? "Error");
   }
   async function consult(agent, { phase, trigger, messages = [], signal }) {
-    let l = laneFor(agent), pos = now(agent), s = settings.get(agent), seq = pos.candidate?.seq, route = routeKey(s), token = { generation: l.generation, user: pos.user, seq, route, surface: surfaceTag(agent) }, inactive = { ...token, status: "cancelled", opinion: "任务或顾问设置已变更，未发起咨询。" };
+    let l = laneFor(agent), pos = now(agent), s = settings.get(agent);
+    if (!pos) return { status: "cancelled", opinion: "无法确认当前步骤，未发起咨询。" };
+    let seq = pos.candidate?.seq, route = routeKey(s), token = { generation: l.generation, user: pos.user, seq, route, surface: surfaceTag(agent) }, inactive = { ...token, status: "cancelled", opinion: "任务或顾问设置已变更，未发起咨询。" };
     if (seq == null || !pos.user || !enabled(settings, agent, phase === "manual" ? "manual" : "periodic") || !current(agent, token, signal)) return inactive;
     l.user !== pos.user && (l.user = pos.user, l.handled = -1, l.vetoes = 0, l.progress = null, l.cache = null);
     let key = JSON.stringify([phase, route, contextKey(agent, pos, messages)]);
@@ -16235,7 +16293,7 @@ async function installRuntime(ctx, { settings, capture, timeoutMs = LIMIT_MS }) 
       return;
     }
     if (!allowed || l.tools) return;
-    let removeTool = agent.ctx.tools.register({
+    let registered = !0, visible = (scope) => registered && live && scope === agent && enabled(settings, agent, "manual"), tool = {
       name: "advisor",
       description: "请已选的只读顾问检查当前任务和工作记录，并在这里返回判断及依据。",
       parameters: { type: "object", properties: {}, additionalProperties: !1 },
@@ -16243,22 +16301,25 @@ async function installRuntime(ctx, { settings, capture, timeoutMs = LIMIT_MS }) 
       isConcurrencySafe: () => !1,
       timeoutMs: LIMIT_MS + 1e3,
       async execute(_, exec) {
-        if (!live || exec.agent !== agent || !enabled(settings, agent, "manual")) throw new Error("当前会话未开放 advisor 工具。");
+        if (!visible(exec.agent)) throw new Error("当前会话未开放 advisor 工具。");
         let r = await consult(agent, { phase: "manual", trigger: "manual", signal: exec.signal });
         return current(agent, r, exec.signal) ? outputText(r) : "顾问咨询已失效，没有投递旧意见。";
       }
-    }, { when: (p) => live && p.agent === agent && enabled(settings, agent, "manual") }), removePrompt;
+    }, tools = agent.ctx.tools, removeTool = typeof tools.include == "function" ? tools.include({
+      get: (name2, scope) => name2 === tool.name && (scope === void 0 || visible(scope)) ? tool : void 0,
+      getAll: (scope) => scope === void 0 || visible(scope) ? [tool] : []
+    }) : tools.register(tool, { when: (p) => visible(p.agent) }), removePrompt;
     try {
       removePrompt = agent.ctx.systemPrompt.section({
         name: "advisor-consult",
         order: 840,
-        text: "遇到关键方案取舍、反复失败、改换方向或收尾存疑时，可以调用 advisor。若有具体疑问，先在本轮工作记录中写明。简单任务无需咨询；顾问不执行工作，判断与答复仍由你负责。"
+        text: ({ scope }) => visible(scope) ? "遇到关键方案取舍、反复失败、改换方向或收尾存疑时，可以调用 advisor。若有具体疑问，先在本轮工作记录中写明。简单任务无需咨询；顾问不执行工作，判断与答复仍由你负责。" : ""
       });
     } catch (e) {
       throw removeTool(), e;
     }
     l.tools = () => {
-      removeTool(), removePrompt();
+      registered = !1, removeTool(), removePrompt();
     };
   }
   ctx.on("agent/created", ({ agent }) => {
@@ -16279,13 +16340,13 @@ async function installRuntime(ctx, { settings, capture, timeoutMs = LIMIT_MS }) 
     let decision = await next();
     if (decision.kind !== "enter" || !live || !rootAgent(agent) || !enabled(settings, agent, "periodic") || signal.aborted || decision.messages.some(human) || hasQueuedHuman(agent)) return decision;
     let pos = now(agent), s = settings.get(agent), l = laneFor(agent);
-    if (!pos.user || !pos.closed || !pos.candidate?.complete || pos.count < 1 || pos.count % s.interval !== 0 || l.handled === pos.candidate.seq) return decision;
+    if (!pos?.user || !pos.closed || !pos.candidate?.complete || pos.count < 1 || pos.count % s.interval !== 0 || l.handled === pos.candidate.seq) return decision;
     let r = await consult(agent, { phase: "periodic", trigger: "periodic", messages: decision.messages, signal });
     return !current(agent, r, signal) || (l.handled = pos.candidate.seq, r.status !== "needs_work" || r.duplicate) ? decision : { ...decision, messages: [...decision.messages, opinionMessage(r)] };
   }, !0), ctx.on("agent/turn-stopping", async ({ agent, turn, signal }) => {
     if (!live || !rootAgent(agent) || !enabled(settings, agent, "periodic") || signal.aborted || agent.inbox.nextStep.length || hasQueuedHuman(agent)) return;
     let pos = now(agent), s = settings.get(agent);
-    if (pos.turn !== turn || !pos.closed || !pos.user || !pos.candidate) return;
+    if (!pos || pos.turn !== turn || !pos.closed || !pos.user || !pos.candidate) return;
     let overlaps = pos.candidate.complete && pos.count > 0 && pos.count % s.interval === 0, r = await consult(agent, { phase: "final", trigger: overlaps ? "periodic+final" : "final", signal });
     current(agent, r, signal) && (laneFor(agent).handled = pos.candidate.seq, r.status === "needs_work" && !r.duplicate && !agent.inbox.nextStep.length && agent.steer(opinionMessage(r)));
   }), ctx.effect(() => () => {

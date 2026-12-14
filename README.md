@@ -6,7 +6,9 @@
 
 ## 安装
 
-**当前版本：`1.2.0`。兼容 DeepSeek Harness Desktop `0.2.2-rc.5`。**
+**当前版本：`1.2.1`。兼容 DeepSeek Harness `0.2.2-rc.5` 和 `0.3.0-rc.1`。**
+
+如果升级 DSH 后看到 `1.2.0` 不兼容，请更新顾问，不必跳过版本检查。原来的开关、审阅间隔、模型选择、历史记录和用量都会保留。
 
 ### 方式一：在 DSH 中从 npm 安装（推荐）
 
@@ -22,7 +24,7 @@
 **提示「这个包没有声明组合包」（`dsh-plugin-advisor declares no dsh.bundle`）？** 请确认已选 **npm 官方源**，再用下面的包名指定正式版重试：
 
 ```text
-dsh-plugin-advisor@1.2.0
+dsh-plugin-advisor@1.2.1
 ```
 
 中国大陆镜像源曾把占位版 `0.0.0-stage` 当作最新版返回，导致 DSH 无法识别插件，详见 [Issue #1](https://github.com/leeyaonan/dsh-plugin-advisor/issues/1)。如果已通过 GitHub 成功安装，可以直接使用，不必重复安装。
@@ -32,7 +34,7 @@ dsh-plugin-advisor@1.2.0
 在同一个 **添加插件** 输入框粘贴下面的地址，点 **安装**：
 
 ```text
-https://github.com/leeyaonan/dsh-plugin-advisor.git#v1.2.0
+https://github.com/leeyaonan/dsh-plugin-advisor.git#v1.2.1
 ```
 
 两种方式都安装预构建插件，不需要手动编译。若提示 DSH 版本不兼容，请核对版本，不建议强行跳过检查。
@@ -96,7 +98,7 @@ https://github.com/leeyaonan/dsh-plugin-advisor.git#v1.2.0
 
 ## 常见问题
 
-- **装好了，为什么模型菜单里没有顾问？** 先确认插件已启用，再到 **设置 → 顾问**打开功能开关。请在普通会话的输入框找 **本会话顾问**，不是在子智能体里找。
+- **装好了，为什么模型菜单里没有顾问？** 先确认插件已启用，再到 **设置 → 顾问**打开功能开关。在普通会话中选择可用的主模型，再重新打开模型菜单找 **本会话顾问**。子智能体不提供这个入口。
 - **已经选好顾问，为什么这次没调用？** 默认是按需模式，不是每轮自动审。可以在消息里说明希望顾问核对什么；想让每轮收尾都检查，则切到定期模式。
 - **顾问看过了，还需要独立审查吗？** 需要时仍可另开会话，请审查者直接看改动和测试结果。顾问适合在开发过程中抓遗漏；单独审查可以从改动和验收条件出发，不必继承开发会话的讨论过程。这个区别参考了 [MiniMax 官方指南](https://platform.minimax.cn/docs/m-plan/model-pairing-guide)对「过程中咨询」和「新会话审查」的说明。
 
